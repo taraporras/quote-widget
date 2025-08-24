@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Daily Quote Widget</title>
+  <style>
+    :root{
+      --bg: #0b0c10;
+      --card: #111317;
+      --text: #e6e6e6;
+      --muted: #b5b5b5;
+      --accent: #7c5cff;
+      --radius: 20px;
+      --shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    *{box-sizing:border-box}
+    html,body{
+      margin:0;
+      padding:0;
+      height:100%;
+      background: transparent;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      color: var(--text);
+    }
+    .wrap{
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      min-height:100%;
+      padding:12px;
+      background: transparent;
+    }
+    .card{
+      width:100%;
+      max-width: 820px;
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255,255,255,.06);
+      padding: 20px 22px;
+      position: relative;
+      overflow:hidden;
+    }
+    .badge{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      font-size:12px;
+      letter-spacing:.02em;
+      text-transform:uppercase;
+      color: var(--muted);
+      margin-bottom:6px;
+      opacity:.9;
+      user-select:none;
+    }
+    .dot{
+      width:8px;height:8px;border-radius:999px;background:var(--accent);box-shadow:0 0 16px var(--accent);
+    }
+    blockquote{
+      margin: 8px 0 0 0;
+      font-size: clamp(18px, 2.4vw, 24px);
+      line-height: 1.4;
+      font-weight: 600;
+      letter-spacing: .01em;
+    }
+    blockquote::before, blockquote::after { content: "“"; color: var(--accent); opacity:.9 }
+    blockquote::after{ content: "”"; }
+    cite{
+      display:block;
+      margin-top:10px;
+      font-size: 14px;
+      color: var(--muted);
+      font-style: normal;
+    }
+    .footer{
+      display:flex;align-items:center;justify-content:space-between;margin-top:14px;gap:8px;
+    }
+    .brand{
+      font-size: 12px;color: var(--muted);opacity:.75;
+    }
+    .brand a{ color: var(--muted); text-decoration: none; border-bottom: 1px dotted var(--muted); }
+    .accent-bar{
+      position:absolute; inset:auto 0 0 0; height:3px; background:linear-gradient(90deg, transparent, var(--accent), transparent);
+      opacity:.8;
+    }
+    /* Light theme support */
+    .light{
+      --card: #ffffff;
+      --text: #16181d;
+      --muted: #4b5563;
+      --shadow: 0 12px 28px rgba(0,0,0,0.08);
+      border: 1px solid rgba(9,9,11,.06);
+    }
+    .compact .card{ padding:16px 18px; }
+    .compact blockquote{ font-size: clamp(16px, 2.1vw, 20px); }
+    .hidden{ display:none !important; }
+    /* Optional marquee glow */
+    .glow{
+      position:absolute; inset:-40% -20%; background: radial-gradient(40% 40% at 50% 50%, color-mix(in oklab, var(--accent) 40%, transparent), transparent 60%);
+      filter: blur(40px); opacity:.2; pointer-events:none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" id="card">
+      <div class="glow" id="glow"></div>
+      <div class="badge"><span class="dot"></span><span id="badge-text">Daily Boost</span></div>
+      <blockquote id="quote">Loading…</blockquote>
+      <cite id="author" class="hidden">—</cite>
+      <div class="footer">
+        <div class="brand" id="brand">Updates daily • Local time</div>
+        <div class="brand" id="src" title="Data source"></div>
+      </div>
+      <div class="accent-bar"></div>
+    </div>
+  </div>
+
+  <script>
+    // --- Utilities
+    const qs = new URLSearchParams(window.location.search);
+    const param = (k, fallback=null) => qs.get(k) ?? fallback;
+    const bool = (k, def=true) => (qs.get(k) ?? (def ? "1":"0")) !== "0";
+    const css = (el, vars) => Object.entries(vars).forEach(([k,v]) => el.style.setProperty(k, v));
+    const clamp = (n, min, max) => Math.min(Math.max(n, min), max);
+
+    // --- Theme & options
+    const theme = param("theme", "auto"); // light | dark | auto
+    const accent = param("accent", null); // e.g. %237c5cff
+    const title = param("title", "Daily Boost");
+    const showAuthor = bool("author", true);
+    const showSource = bool("source", false);
+    const compact = bool("compact", false);
+    const rounded = param("radius", null); // e.g. 20
+    const shadow = param("shadow", "soft"); // none|soft|deep
+    const seedDate = param("date", null); // YYYY-MM-DD (for testing)
+    const height = parseInt(param("h", "0"), 10);
+
+    // Height hint (for Notion embed handles)
+    if (height && height > 0) {
+      document.documentElement.style.height = height + "px";
+      document.body.style.height = height + "px";
+    }
+
+    // Apply theme
+    if (theme === "light") document.getElementById("card").classList.add("light");
+    else if (theme === "auto") {
+      const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+      if (prefersLight) document.getElementById("card").classList.add("light");
+    }
+    if (accent) css(document.documentElement, {"--accent": accent});
+    if (compact) document.body.classList.add("compact");
+    if (rounded) css(document.documentElement, {"--radius": clamp(parseInt(rounded,10)||20, 8, 28) + "px"});
+    if (shadow === "none") css(document.documentElement, {"--shadow": "none"});
+    if (shadow === "deep") css(document.documentElement, {"--shadow": "0 22px 60px rgba(0,0,0,.35)"});
+
+    document.getElementById("badge-text").textContent = title;
+
+    // --- Quotes (fallback, deterministic by date)
+    const QUOTES = [
+      ["Start where you are. Use what you have. Do what you can.", "Arthur Ashe"],
+      ["Little by little, one travels far.", "J.R.R. Tolkien"],
+      ["Action is the antidote to fear.", "Joan Baez"],
+      ["It always seems impossible until it’s done.", "Nelson Mandela"],
+      ["Do the best you can until you know better. Then when you know better, do better.", "Maya Angelou"],
+      ["We are what we repeatedly do. Excellence, then, is not an act but a habit.", "Will Durant"],
+      ["The secret of getting ahead is getting started.", "Mark Twain"],
+      ["Dream big. Start small. Act now.", "Robin Sharma"],
+      ["Your future is created by what you do today, not tomorrow.", "Robert Kiyosaki"],
+      ["If it matters to you, you’ll find a way.", "Unknown"],
+      ["What you get by achieving your goals is not as important as what you become by achieving your goals.", "Zig Ziglar"],
+      ["Focus on the step in front of you, not the whole staircase.", "Unknown"],
+      ["One day or day one. You decide.", "Unknown"],
+      ["Courage is grace under pressure.", "Ernest Hemingway"],
+      ["Fall seven times, stand up eight.", "Proverb"],
+      ["Make progress, not excuses.", "Unknown"],
+      ["Discipline is choosing what you want most over what you want now.", "Abraham Lincoln"],
+      ["Done is better than perfect.", "Sheryl Sandberg"],
+      ["Small steps every day.", "Unknown"],
+      ["You don’t have to be extreme, just consistent.", "Unknown"],
+      ["Energy flows where attention goes.", "Tony Robbins"],
+      ["Don’t wish for it. Work for it.", "Unknown"],
+      ["The pain you feel today will be the strength you feel tomorrow.", "Unknown"],
+      ["Success is the sum of small efforts repeated day in and day out.", "Robert Collier"],
+      ["Focus on what you can control.", "Unknown"],
+      ["Win the morning, win the day.", "Tim Ferriss"],
+      ["Be so good they can’t ignore you.", "Steve Martin"],
+      ["Your pace is perfect for your path.", "Unknown"],
+      ["You are what you do, not what you say you’ll do.", "Carl Jung"],
+      ["No pressure, no diamonds.", "Thomas Carlyle"],
+      ["Start before you’re ready.", "Steven Pressfield"],
+      ["Perseverance is not a long race; it is many short races one after another.", "Walter Elliot"],
+      ["Direction is more important than speed.", "Unknown"],
+      ["Work hard in silence, let success make the noise.", "Frank Ocean"],
+      ["If you get tired, learn to rest, not quit.", "Banksy"],
+      ["Success is never owned; it is rented, and the rent is due every day.", "Rory Vaden"],
+      ["You miss 100% of the shots you don’t take.", "Wayne Gretzky"],
+      ["Simplicity is the ultimate sophistication.", "Leonardo da Vinci"],
+      ["Keep going. Your hardest times often lead to the greatest moments.", "Unknown"],
+      ["Progress over perfection.", "Unknown"],
+      ["The best time to plant a tree was 20 years ago. The second best time is now.", "Chinese Proverb"],
+      ["What we fear doing most is usually what we most need to do.", "Tim Ferriss"],
+      ["Whether you think you can or you think you can’t, you’re right.", "Henry Ford"],
+      ["You’re closer than you think.", "Unknown"],
+      ["Make it simple, but significant.", "Don Draper"],
+      ["Start small, think big, move fast.", "Unknown"],
+      ["Keep it moving.", "Unknown"],
+      ["Every day is a chance to get better.", "Unknown"],
+      ["Hustle beats talent when talent doesn’t hustle.", "Ross Simmonds"],
+      ["Confidence comes from discipline and training.", "Robert Kiyosaki"],
+      ["Focus is a superpower.", "Unknown"],
+      ["Starve your distractions. Feed your focus.", "Unknown"],
+      ["Don’t count the days; make the days count.", "Muhammad Ali"],
+      ["If not now, when?", "Hillel the Elder"],
+      ["You become what you believe.", "Oprah Winfrey"],
+      ["Stay hungry. Stay foolish.", "Steve Jobs"],
+      ["Motion creates emotion.", "Tony Robbins"],
+      ["You can do hard things.", "Glennon Doyle"],
+      ["Make your ‘someday’ today.", "Unknown"],
+      ["Nothing will work unless you do.", "Maya Angelou"],
+      ["The only way out is through.", "Robert Frost"],
+      ["Keep showing up.", "Unknown"],
+      ["Ambition is the first step to success. The second is action.", "Unknown"],
+      ["Believe you can and you’re halfway there.", "Theodore Roosevelt"],
+      ["Great things are done by a series of small things brought together.", "Vincent van Gogh"],
+      ["Clarity comes from engagement, not thought.", "Marie Forleo"],
+      ["Habits are the compound interest of self-improvement.", "James Clear"],
+      ["Move fast and fix things.", "Unknown"],
+      ["The standard you walk past is the standard you accept.", "David Hurley"],
+      ["Do one thing every day that scares you.", "Eleanor Roosevelt"],
+      ["A year from now you’ll wish you started today.", "Karen Lamb"],
+      ["Your only limit is you.", "Unknown"],
+      ["Turn your cant’s into cans and your dreams into plans.", "Unknown"],
+      ["Make it happen.", "Unknown"],
+      ["The man on top of the mountain didn’t fall there.", "Vince Lombardi"],
+      ["Discomfort is the price of admission to a meaningful life.", "Susan David"],
+      ["Quality is not an act, it is a habit.", "Aristotle"],
+      ["Grind now, shine later.", "Unknown"],
+      ["If opportunity doesn’t knock, build a door.", "Milton Berle"],
+      ["Small deeds done are better than great deeds planned.", "Peter Marshall"],
+      ["Success is the product of daily habits—not once‑in‑a‑lifetime transformations.", "James Clear"],
+      ["Let your actions create your motivation.", "Unknown"],
+      ["Crawl, walk, run.", "Unknown"],
+      ["Focus. Finish. Ship.", "Unknown"],
+      ["Less talk, more work.", "Unknown"],
+      ["Keep your eyes on your own paper.", "Unknown"],
+      ["Direction over speed.", "Unknown"],
+      ["Make your next move your best move.", "Unknown"],
+      ["The way to get started is to quit talking and begin doing.", "Walt Disney"],
+      ["Doors open to those who knock with persistence.", "Unknown"],
+      ["Rain or shine, show up.", "Unknown"],
+      ["Trust the process.", "Unknown"]
+    ];
+
+    function dayOfYear(d){
+      const start = new Date(d.getFullYear(), 0, 0);
+      const diff = d - start + (start.getTimezoneOffset() - d.getTimezoneOffset()) * 60000;
+      return Math.floor(diff / 86400000);
+    }
+    const now = seedDate ? new Date(seedDate+"T00:00:00") : new Date();
+    const doy = dayOfYear(now);
+    const idx = doy % QUOTES.length;
+
+    // Populate UI from fallback first (instant)
+    const [q0, a0] = QUOTES[idx];
+    document.getElementById("quote").textContent = q0;
+    const cite = document.getElementById("author");
+    cite.textContent = "— " + a0;
+    if (showAuthor) cite.classList.remove("hidden");
+
+    // Optional: fetch inspirational quote from Quotable and keep deterministic by day
+    const showSrc = document.getElementById("src");
+    const srcHint = "Quotable (fallback: curated)";
+    if (showSource) { showSrc.textContent = srcHint; }
+
+    // Deterministic API fetch using seeded page & index to avoid randomness
+    const seededPage = (now.getFullYear() * (doy + 1)) % 10 + 1; // pages 1..10
+    fetch(`https://api.quotable.io/quotes?tags=inspirational&limit=50&page=${seededPage}`)
+      .then(r => r.ok ? r.json() : Promise.reject())
+      .then(data => {
+        if (data && Array.isArray(data.results) && data.results.length){
+          const qIndex = doy % data.results.length;
+          const item = data.results[qIndex];
+          if (item && item.content){
+            document.getElementById("quote").textContent = item.content;
+            if (item.author){
+              cite.textContent = "— " + item.author;
+              if (showAuthor) cite.classList.remove("hidden");
+            } else if (!showAuthor){
+              cite.classList.add("hidden");
+            }
+            if (showSource) showSrc.textContent = "Quotable";
+          }
+        }
+      })
+      .catch(() => {
+        if (showSource) showSrc.textContent = "Curated list";
+      });
+  </script>
+</body>
+</html>
